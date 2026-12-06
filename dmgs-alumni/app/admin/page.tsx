@@ -9,6 +9,7 @@ import { shortDate } from "@/lib/format";
 import { GivingTab } from "@/components/admin/GivingTab";
 import { ProjectsTab } from "@/components/admin/ProjectsTab";
 import { Expandable } from "@/components/admin/Expandable";
+import { findMatches, type Match } from "@/lib/names";
 
 export const dynamic = "force-dynamic";
 
@@ -181,43 +182,6 @@ async function Members({ selfId }: { selfId: string }) {
       </Expandable>
     </div>
   );
-}
-
-type RegisterRow = { id: string; full_name: string; class_year: number | null };
-type Match = RegisterRow & { score: number };
-
-function words(name: string) {
-  return name
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\([^)]*\)/g, " ")
-    .split(/[^a-z]+/)
-    .filter((w) => w.length > 1);
-}
-
-/**
- * Likely register listings for a new member: surname match is the strongest
- * signal, then first name, then graduating year. Initials are ignored because
- * the register often abbreviates middle names.
- */
-function findMatches(fullName: string, year: number | null, rows: RegisterRow[]): Match[] {
-  const w = words(fullName);
-  if (w.length === 0) return [];
-  const first = w[0];
-  const last = w[w.length - 1];
-  return rows
-    .map((r) => {
-      const rw = words(r.full_name);
-      let score = 0;
-      if (rw.includes(last)) score += 2;
-      if (rw.includes(first)) score += 2;
-      if (year && r.class_year === year) score += 1;
-      return { ...r, score };
-    })
-    .filter((m) => m.score >= 3)
-    .sort((a, b) => b.score - a.score || a.full_name.localeCompare(b.full_name))
-    .slice(0, 5);
 }
 
 function RegisterMatch({ formId, matches }: { formId: string; matches: Match[] }) {

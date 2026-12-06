@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { addToDirectory } from "@/lib/members";
+import { findMatches, namesPrefect } from "@/lib/names";
 
 export type AuthState = { error?: string; message?: string };
 
@@ -39,7 +41,7 @@ type SignupDetails = {
  * permission to read other members' profiles. Never throws — a mail failure
  * must not break a signup.
  */
-async function notifyAdminsOfSignup(d: SignupDetails): Promise<void> {
+async function notifyAdminsOfSignup(d: SignupDetails, autoApproved = false): Promise<void> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return; // Not configured yet — silently skip.
 
@@ -73,10 +75,15 @@ async function notifyAdminsOfSignup(d: SignupDetails): Promise<void> {
         <p style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:#b8912f;margin:0 0 8px;">
           DMGS Old Students Association
         </p>
-        <h1 style="font-size:24px;color:#0f3d2e;margin:0 0 16px;">A new member is waiting for approval</h1>
+        <h1 style="font-size:24px;color:#0f3d2e;margin:0 0 16px;">${
+          autoApproved ? "A new member has joined" : "A new member is waiting for approval"
+        }</h1>
         <p style="font-size:15px;line-height:1.6;color:#3f3f3a;margin:0 0 20px;">
-          <strong>${esc(d.fullName)}</strong> has requested membership. Review their details and
-          the identity answer below, then approve or reject them in the admin panel.
+          ${
+            autoApproved
+              ? `<strong>${esc(d.fullName)}</strong> named their class prefect correctly, so they were approved automatically. Nothing to do, unless something below looks wrong.`
+              : `<strong>${esc(d.fullName)}</strong> has requested membership. Review their details and the identity answer below, then approve or reject them in the admin panel.`
+          }
         </p>
         <table style="border-collapse:collapse;margin:0 0 24px;">
           ${row("Name", d.fullName)}
@@ -96,7 +103,7 @@ async function notifyAdminsOfSignup(d: SignupDetails): Promise<void> {
         </div>
         <a href="${siteUrl()}/admin"
            style="display:inline-block;background:#0f3d2e;color:#f7f2e6;text-decoration:none;padding:12px 24px;font-family:Arial,sans-serif;font-size:14px;">
-          Review in the admin panel
+          ${autoApproved ? "Open the admin panel" : "Review in the admin panel"}
         </a>
       </div>`;
 
@@ -109,7 +116,7 @@ async function notifyAdminsOfSignup(d: SignupDetails): Promise<void> {
       body: JSON.stringify({
         from: "DMGS Old Students Association <noreply@dmgsosaconnect.org>",
         to,
-        subject: `Membership request: ${d.fullName}${
+        subject: `${autoApproved ? "New member (prefect verified)" : "Membership request"}: ${d.fullName}${
           Number.isInteger(year) ? ` (Class of ${year})` : ""
         }`,
         html,
@@ -117,6 +124,50 @@ async function notifyAdminsOfSignup(d: SignupDetails): Promise<void> {
     });
   } catch {
     // Never let a notification failure break a signup.
+  }
+}
+
+/**
+ * Approve a new member straight away when their identity answer names the
+ * senior prefect (boy or girl) of their class, from the list the association
+ * supplied. Anyone else stays pending for an admin. Never throws: on any
+ * problem the member simply waits for an admin as before.
+ */
+async function approveIfPrefectMatches(
+  userId: string,
+  classYear: string,
+  answer: string,
+  fullName: string,
+): Promise<boolean> {
+  const year = Number(classYear);
+  if (!Number.isInteger(year) || !process.env.SUPABASE_SERVICE_ROLE_KEY) return false;
+  try {
+    const admin = createAdminClient();
+    const { data: prefects } = await admin.from("class_prefects").select("full_name").eq("class_year", year);
+    if (!prefects?.length || !namesPrefect(answer, prefects.map((p) => p.full_name))) return false;
+
+    const { data: approved } = await admin
+      .from("profiles")
+      .update({ status: "approved", approved_at: new Date().toISOString(), approved_via: "prefect" })
+      .eq("id", userId)
+      .eq("status", "pending")
+      .select("id");
+    if (!approved?.length) return false;
+
+    // Link their imported register listing only when it's a clear match
+    // (same first name, surname and class, and no other candidate).
+    const { data: unclaimed } = await admin
+      .from("alumni")
+      .select("id, full_name, class_year")
+      .is("profile_id", null)
+      .neq("source", "member")
+      .eq("class_year", year);
+    const m = findMatches(fullName, year, unclaimed ?? []);
+    const clear = m.length > 0 && m[0].score === 5 && (m.length === 1 || m[1].score < 5);
+    await addToDirectory(admin, userId, clear ? m[0].id : null);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -192,7 +243,14 @@ export async function signup(
 
   if (error) return { error: error.message };
 
-  // Tell the approvers someone is waiting (super admins + this class's admin).
+  // A brand-new account (not a repeat sign-up of an existing email) whose
+  // answer names their class prefect is approved straight away.
+  const isNew = Boolean(data.user && (data.user.identities?.length ?? 0) > 0);
+  const autoApproved = isNew
+    ? await approveIfPrefectMatches(data.user!.id, classYear, verificationAnswer, fullName)
+    : false;
+
+  // Tell the approvers (super admins + this class's admin).
   await notifyAdminsOfSignup({
     fullName,
     email,
@@ -203,14 +261,20 @@ export async function signup(
     country,
     phone,
     verificationAnswer,
-  });
+  }, autoApproved);
 
   // If email confirmation is disabled, sign-up returns a live session - the
   // member is already signed in, so send them to the pending-approval page.
   // Otherwise, tell them to confirm their email first.
   if (data.session) {
     revalidatePath("/", "layout");
-    redirect("/pending");
+    redirect(autoApproved ? "/home" : "/pending");
+  }
+
+  if (autoApproved) {
+    return {
+      message: "Welcome! Your class prefect answer checks out. Confirm your email, then sign in.",
+    };
   }
 
   return {
