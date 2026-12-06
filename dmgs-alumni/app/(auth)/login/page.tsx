@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { useFormState } from "react-dom";
 import { login, type AuthState } from "../actions";
 import { AuthCard, FormNotice } from "@/components/auth/AuthCard";
@@ -11,9 +12,14 @@ const initial: AuthState = {};
 
 export default function LoginPage() {
   const [state, action] = useFormState(login, initial);
+  const [confirmed, setConfirmed] = useState(false);
+  useEffect(() => {
+    setConfirmed(new URLSearchParams(window.location.search).has("confirmed"));
+  }, []);
 
   return (
     <AuthCard title="Welcome back" subtitle="Sign in to the old students community">
+      {confirmed && !state.error && <FormNotice>Your email is confirmed. Sign in below.</FormNotice>}
       {state.error && <FormNotice tone="error">{state.error}</FormNotice>}
       <form action={action}>
         <div className="mb-5">

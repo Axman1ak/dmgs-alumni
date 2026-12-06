@@ -23,14 +23,28 @@ export default async function DirectoryPage({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [{ data: people }, { data: me }] = await Promise.all([
-    supabase
-      .from("directory_people")
-      .select(
-        "id, profile_id, full_name, first_name, last_name, maiden_name, former_name, class_year, country, state, industry, job_title, employer, interests, connect_pref, linkedin_url, social_url, photo_url, email, email_shared",
-      )
-      .order("last_name", { ascending: true, nullsFirst: false })
-      .limit(5000),
+  // The API returns at most 1,000 rows per request, so load the register in
+  // pages. Ordering by id as a tie-breaker keeps the pages stable.
+  const COLS =
+    "id, profile_id, full_name, first_name, last_name, maiden_name, former_name, class_year, country, state, industry, job_title, employer, interests, connect_pref, linkedin_url, social_url, photo_url, email, email_shared";
+  async function loadPeople() {
+    const all: Person[] = [];
+    const PAGE = 1000;
+    for (let from = 0; from < 20000; from += PAGE) {
+      const { data } = await supabase
+        .from("directory_people")
+        .select(COLS)
+        .order("last_name", { ascending: true, nullsFirst: false })
+        .order("id", { ascending: true })
+        .range(from, from + PAGE - 1);
+      all.push(...((data ?? []) as Person[]));
+      if (!data || data.length < PAGE) break;
+    }
+    return all;
+  }
+
+  const [people, { data: me }] = await Promise.all([
+    loadPeople(),
     supabase.from("profiles").select("class_year").eq("id", user.id).single(),
   ]);
 
@@ -39,7 +53,7 @@ export default async function DirectoryPage({
       <SiteHeader />
       <main className="m-app">
         <DirectoryClient
-          people={(people ?? []) as Person[]}
+          people={people}
           me={user.id}
           myClass={me?.class_year ?? null}
           initialClass={searchParams.class ?? ""}

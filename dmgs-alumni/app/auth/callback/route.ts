@@ -20,5 +20,8 @@ export async function GET(request: Request) {
     }
   }
 
-  return NextResponse.redirect(`${origin}/login?error=auth_callback_failed`);
+  // The link was opened in a different browser or device from the one used to
+  // sign up (common when people read email on their phone). Supabase has
+  // already confirmed the email, so ask them to sign in normally.
+  return NextResponse.redirect(`${origin}/login?confirmed=1`);
 }

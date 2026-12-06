@@ -87,6 +87,23 @@ export default async function AdminPage({
   );
 }
 
+// The API returns at most 1,000 rows per request, so read the register in pages.
+async function loadUnclaimed(supabase: ReturnType<typeof createClient>) {
+  const rows: { id: string; full_name: string; class_year: number | null }[] = [];
+  for (let from = 0; from < 20000; from += 1000) {
+    const { data } = await supabase
+      .from("alumni")
+      .select("id, full_name, class_year")
+      .is("profile_id", null)
+      .neq("source", "member")
+      .order("id")
+      .range(from, from + 999);
+    rows.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  return { data: rows };
+}
+
 async function Approvals() {
   const supabase = createClient();
   const [{ data: pending }, { data: unclaimed }] = await Promise.all([
@@ -97,9 +114,9 @@ async function Approvals() {
       .order("created_at", { ascending: true }),
     // Unclaimed listings imported from the OSA register, to link new members
     // to their existing listing instead of creating a duplicate.
-    supabase.from("alumni").select("id, full_name, class_year").is("profile_id", null).neq("source", "member"),
+    loadUnclaimed(supabase),
   ]);
-  const register = unclaimed ?? [];
+  const register = unclaimed;
   const pendingRows = pending ?? [];
 
   if (pendingRows.length === 0) {
