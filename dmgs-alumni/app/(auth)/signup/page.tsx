@@ -63,7 +63,10 @@ export default function SignupPage() {
 
   if (state.message) {
     return (
-      <AuthCard title="Request received" subtitle="An administrator will review it">
+      <AuthCard
+        title={state.approved ? "Welcome to the association" : "Request received"}
+        subtitle={state.approved ? "Your membership is confirmed" : "An administrator will review it"}
+      >
         <FormNotice>{state.message}</FormNotice>
         <p className="mt-6 text-center font-sans text-[13px] text-ink-muted">
           <Link href="/login" className="font-medium text-emerald-700 hover:underline">

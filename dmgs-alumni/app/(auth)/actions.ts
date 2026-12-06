@@ -7,7 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { addToDirectory } from "@/lib/members";
 import { findMatches, namesPrefect } from "@/lib/names";
 
-export type AuthState = { error?: string; message?: string };
+export type AuthState = { error?: string; message?: string; approved?: boolean };
 
 function siteUrl() {
   return process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
@@ -273,7 +273,8 @@ export async function signup(
 
   if (autoApproved) {
     return {
-      message: "Welcome! Your class prefect answer checks out. Confirm your email, then sign in.",
+      approved: true,
+      message: "Your class prefect answer checks out. Confirm your email, then sign in.",
     };
   }
 
