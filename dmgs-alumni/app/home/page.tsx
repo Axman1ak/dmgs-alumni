@@ -154,7 +154,10 @@ export default async function HomePage() {
             <div className="m-im-proj">
               {general > 0 && (
                 <Link className="m-ip on" href="/donations">
-                  <span className="m-ip-img" />
+                  <span className="m-ip-img">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src="/img/gate.jpg" alt="" />
+                  </span>
                   <span className="m-ip-t">
                     <b>General fund</b>
                     <span>You gave {naira(general)}</span>
